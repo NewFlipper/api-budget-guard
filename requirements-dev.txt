@@ -1,4 +1,4 @@
-build>=1.2,<2
+build>=1.6.1,<2
 twine>=6,<8
 coverage>=7.6,<8
 ruff>=0.9,<1
