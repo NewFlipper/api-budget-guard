@@ -71,6 +71,9 @@ def _cell(text):
 def _ledger_export(guard, fmt):
     fields = ("date", "label", "amount", "period")
     if fmt == "csv":
+        # Redirected stdout may use a locale code page; write the real one as UTF-8.
+        if sys.stdout is sys.__stdout__ and hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
         writer = csv.writer(sys.stdout, lineterminator="\n")
         writer.writerow(fields)
     for day, label, actual in guard.charges():

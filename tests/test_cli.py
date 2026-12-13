@@ -1,7 +1,10 @@
 import csv
 import io
 import json
+import os
 import re
+import subprocess
+import sys
 import unittest
 from collections.abc import Iterator
 from contextlib import redirect_stderr, redirect_stdout
@@ -103,6 +106,22 @@ class CliTests(unittest.TestCase):
         self.assertIsInstance(charges, Iterator)
         self.assertEqual(next(charges), ("2026-11-30", 'a,b "q"', 12_345))
         charges.close()
+
+    def test_export_csv_utf8_when_stdout_uses_a_code_page(self):
+        self._export_ledger()
+        result = subprocess.run(
+            [sys.executable, "-m", "api_budget_guard", "--db", str(self.db),
+             "export", "--format", "csv"],
+            env={**os.environ, "PYTHONIOENCODING": "cp1252:strict"},
+            capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
+        rows = list(csv.reader(io.StringIO(result.stdout.decode("utf-8"))))
+        self.assertEqual(rows, [
+            ["date", "label", "amount", "period"],
+            ["2026-11-30", 'a,b "q"', "12345", "2026-11"],
+            ["2026-12-01", "'=SUM(A1)", "1000000", "2026-12"],
+            ["2026-12-01", "Résumé 摘要", "0", "2026-12"],
+        ])
 
     def test_export_jsonl(self):
         pending = self._export_ledger()
