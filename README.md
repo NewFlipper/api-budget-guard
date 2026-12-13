@@ -97,7 +97,11 @@ api-budget-guard --db local.sqlite3 settle TICKET 0.08
 api-budget-guard --db local.sqlite3 status --alert 75
 api-budget-guard --db local.sqlite3 status --json
 api-budget-guard --db local.sqlite3 dashboard report.html --days 30
+api-budget-guard --db local.sqlite3 export --format csv > charges.csv
+api-budget-guard --db local.sqlite3 export --format jsonl > charges.jsonl
 ```
+
+`export` writes every settled charge to stdout, oldest first, with its UTC `date`, `label`, `amount` in integer microdollars and `period` (the UTC month, `YYYY-MM`). Cancellations appear as zero charges; open holds, tickets and request keys are left out. CSV output has a header row; labels starting with `=`, `+`, `-` or `@` get a leading `'` so spreadsheets do not run them as formulas. JSONL output keeps labels unchanged. Rows are streamed from one consistent read, which holds a read lock until the export finishes, so redirect to a file rather than a slow pipe on a busy ledger.
 
 Use `cancel TICKET` only for a confirmed zero charge. Warnings appear in status output, reports and dashboard snapshots at 80% by default. No notifications leave your machine. Dashboard files are static and contain spending data. Keep them private.
 

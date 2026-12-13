@@ -1,6 +1,6 @@
 """Atomic preflight checks, reservations and reconciliation in SQLite."""
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -191,6 +191,17 @@ class Budget:
             return [Reservation(*row) for row in db.execute(
                 "SELECT ticket, day, label, estimate FROM calls "
                 "WHERE actual IS NULL ORDER BY day, rowid")]
+
+    def charges(self) -> Iterator[tuple[str, str, int]]:
+        """Yield settled calls as (UTC date, label, microdollars), oldest first.
+
+        Rows are read lazily from one consistent read, so large ledgers are not
+        loaded into memory. Cancellations appear as zero charges. Tickets and
+        request keys are never returned.
+        """
+        with self._transaction(write=False) as db:
+            yield from db.execute("SELECT day, label, actual FROM calls "
+                                  "WHERE actual IS NOT NULL ORDER BY day, rowid")
 
     def settle(self, ticket: str, actual: int) -> None:
         """Record a charge against the original windows, including overruns."""

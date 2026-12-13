@@ -1,7 +1,9 @@
+import csv
 import io
 import json
 import re
 import unittest
+from collections.abc import Iterator
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from pathlib import Path
@@ -71,6 +73,57 @@ class CliTests(unittest.TestCase):
             f"2026-12-12 {second} same-b $0.05",
         ])
         self.assertNotIn("secret-old", "\n".join(verbose))
+
+    def _export_ledger(self):
+        self.cli("init", "--monthly", "25")
+        with patch.object(Budget, "_today", return_value=date(2026, 11, 30)):
+            budget = Budget.open(self.db)
+            budget.settle(budget.reserve(90_000, label="a,b \"q\"", key="secret-key"), 12_345)
+        with patch.object(Budget, "_today", return_value=date(2026, 12, 1)):
+            budget = Budget.open(self.db)
+            budget.settle(budget.reserve(90_000, label="=SUM(A1)"), 1_000_000)
+            budget.cancel(budget.reserve(90_000, label="Résumé 摘要"))
+            pending = budget.reserve(90_000, label="still-held")
+        return pending
+
+    def test_export_csv(self):
+        pending = self._export_ledger()
+        text = self.cli("export", "--format", "csv")
+        rows = list(csv.reader(io.StringIO(text)))
+        self.assertEqual(rows, [
+            ["date", "label", "amount", "period"],
+            ["2026-11-30", 'a,b "q"', "12345", "2026-11"],
+            ["2026-12-01", "'=SUM(A1)", "1000000", "2026-12"],
+            ["2026-12-01", "Résumé 摘要", "0", "2026-12"],
+        ])
+        self.assertIn('"a,b ""q"""', text)
+        for hidden in (pending, "still-held", "secret-key"):
+            self.assertNotIn(hidden, text)
+        charges = Budget.open(self.db).charges()
+        self.assertIsInstance(charges, Iterator)
+        self.assertEqual(next(charges), ("2026-11-30", 'a,b "q"', 12_345))
+        charges.close()
+
+    def test_export_jsonl(self):
+        pending = self._export_ledger()
+        text = self.cli("export", "--format", "jsonl")
+        self.assertEqual([json.loads(line) for line in text.splitlines()], [
+            {"date": "2026-11-30", "label": 'a,b "q"', "amount": 12_345, "period": "2026-11"},
+            {"date": "2026-12-01", "label": "=SUM(A1)", "amount": 1_000_000,
+             "period": "2026-12"},
+            {"date": "2026-12-01", "label": "Résumé 摘要", "amount": 0, "period": "2026-12"},
+        ])
+        for hidden in (pending, "still-held", "secret-key"):
+            self.assertNotIn(hidden, text)
+
+    def test_export_empty_and_errors(self):
+        self.cli("init", "--monthly", "25")
+        self.assertEqual(self.cli("export", "--format", "csv"), "date,label,amount,period")
+        self.assertEqual(self.cli("export", "--format", "jsonl"), "")
+        for bad in (("export",), ("export", "--format", "xml")):
+            with self.assertRaises(SystemExit) as err:
+                self.cli(*bad)
+            self.assertEqual(err.exception.code, 2)
 
     def test_errors(self):
         with self.assertRaises(SystemExit):

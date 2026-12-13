@@ -1,7 +1,9 @@
 """Manage a local API budget. Pass money in USD, e.g. 0.0015."""
 import argparse
+import csv
 import json
 import sqlite3
+import sys
 from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
@@ -61,6 +63,23 @@ def _status(guard, as_json):
                   f"{money(r.remaining)} available" + (" [ALERT]" if r.alert else ""))
 
 
+def _cell(text):
+    # Spreadsheets run cells that start with these characters as formulas.
+    return "'" + text if text.startswith(("=", "+", "-", "@")) else text
+
+
+def _ledger_export(guard, fmt):
+    fields = ("date", "label", "amount", "period")
+    if fmt == "csv":
+        writer = csv.writer(sys.stdout, lineterminator="\n")
+        writer.writerow(fields)
+    for day, label, actual in guard.charges():
+        if fmt == "csv":
+            writer.writerow((day, _cell(label), actual, day[:7]))
+        else:
+            print(json.dumps(dict(zip(fields, (day, label, actual, day[:7])))))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path("budget.sqlite3"), help="Ledger path")
@@ -94,6 +113,9 @@ def main(argv=None):
     dashboard.add_argument("--days", "--history-days", dest="history_days", type=int,
                            choices=(7, 14, 30), default=14,
                            help="Days of history in the chart (default 14)")
+    export = commands.add_parser("export", help="Write settled charges to stdout")
+    export.add_argument("--format", choices=("csv", "jsonl"), required=True,
+                        help="CSV with a header row, or one JSON object per line")
     args = parser.parse_args(argv)
     try:
         cmd = args.command
@@ -126,6 +148,8 @@ def main(argv=None):
                     print(ticket, money(value))
         elif cmd == "dashboard":
             _export(guard, args.output, history_days=args.history_days)
+        elif cmd == "export":
+            _ledger_export(guard, args.format)
     except (OSError, sqlite3.Error, KeyError, ValueError, BudgetExceeded, DuplicateRequest) as exc:
         parser.error(str(exc))
 
