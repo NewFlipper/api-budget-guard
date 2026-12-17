@@ -79,6 +79,43 @@ class BudgetTests(unittest.TestCase):
             self.b.settle("unknown", 12)
         self.assertEqual(self.b.reports()[0].spent, 20)
 
+    def test_settle_by_key(self):
+        self.day.return_value = date(2026, 12, 31)
+        ticket = self.b.reserve(50, key="task-42", label="worker")
+        self.day.return_value = date(2027, 1, 1)
+        self.b.settle_by_key("task-42", 35)
+        self.assertEqual(self.b.pending(), {})
+        self.assertEqual(self.b.reports(date(2026, 12, 31))[2].spent, 35)
+        self.assertEqual(self.b.reports(date(2026, 12, 31))[2].held, 0)
+        with self.assertRaises(ValueError):
+            self.b.settle_by_key("task-42", 35)
+        with self.assertRaises(ValueError):
+            self.b.settle_by_key("task-42", 20)
+        with self.assertRaises(KeyError):
+            self.b.settle_by_key("missing-key", 10)
+        for bad_key in ("", "a" * 129, "bad\n", 123):
+            with self.assertRaises(ValueError):
+                self.b.settle_by_key(bad_key, 10)
+        # Ticket-based settle remains idempotent for the settled reservation.
+        self.b.settle(ticket, 35)
+
+    def test_settle_by_key_concurrent_single_winner(self):
+        self.b.reserve(40, key="race-key")
+
+        def attempt(_):
+            try:
+                Budget.open(self.path).settle_by_key("race-key", 25)
+            except ValueError:
+                return "already-settled"
+            return "settled"
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(attempt, range(10)))
+        self.assertEqual(results.count("settled"), 1)
+        self.assertEqual(results.count("already-settled"), 9)
+        self.assertEqual(self.b.reports()[0].spent, 25)
+        self.assertEqual(self.b.reports()[0].held, 0)
+
     def test_record_actual_overrun(self):
         self.b.settle(self.b.reserve(50), 120)
         self.assertEqual(self.b.reports()[0].remaining, -20)

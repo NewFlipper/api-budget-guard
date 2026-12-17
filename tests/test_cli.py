@@ -82,6 +82,37 @@ class CliTests(unittest.TestCase):
                 self.cli(*cmd)
             self.assertEqual(err.exception.code, 2)
 
+    def test_settle_by_key_cli(self):
+        self.cli("init", "--monthly", "25", "--daily", "5")
+        ticket = self.cli("reserve", "1.00", "--key", "task-42", "--label", "Worker")
+        self.assertIn(ticket, self.cli("pending"))
+        self.cli("settle", "--key", "task-42", "0.08")
+        self.assertEqual(self.cli("pending"), "")
+        info = json.loads(self.cli("status", "--json"))
+        self.assertEqual(info[0]["spent"], 80_000)
+        self.assertEqual(info[0]["held"], 0)
+        # Already-settled key errors cleanly.
+        with self.assertRaises(SystemExit) as err:
+            self.cli("settle", "--key", "task-42", "0.08")
+        self.assertEqual(err.exception.code, 2)
+        # Unknown key, conflicting arguments, and missing arguments error cleanly.
+        for bad_cmd in (
+            ("settle", "--key", "unknown-key", "0.08"),
+            ("settle", "--key", "", "0.08"),
+            ("settle", "--key", "task-42", ticket, "0.08"),
+            ("settle", "--key", "task-42"),
+            ("settle", ticket),
+            ("settle",),
+        ):
+            with self.assertRaises(SystemExit) as err:
+                self.cli(*bad_cmd)
+            self.assertEqual(err.exception.code, 2)
+        # Trailing --key flag order also works.
+        self.cli("reserve", "0.50", "--key", "task-43")
+        self.cli("settle", "0.12", "--key", "task-43")
+        info = json.loads(self.cli("status", "--json"))
+        self.assertEqual(info[0]["spent"], 200_000)
+
     def test_dashboard_history_range_cli(self):
         self.cli("init", "--monthly", "25")
         self.cli("dashboard", str(self.html), "--days", "30")

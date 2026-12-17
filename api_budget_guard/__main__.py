@@ -82,8 +82,9 @@ def main(argv=None):
     reserve.add_argument("--key")
     reserve.add_argument("--label", default="other")
     settle = commands.add_parser("settle", help="Record a final charge")
-    settle.add_argument("ticket")
-    settle.add_argument("actual", type=usd)
+    settle.add_argument("--key", help="Idempotency key of an open reservation")
+    settle.add_argument("target", nargs="?", help="Ticket ID (omit when using --key)")
+    settle.add_argument("actual", nargs="?", help="Final charge in USD")
     commands.add_parser("cancel", help="Confirm zero charge").add_argument("ticket")
     pending = commands.add_parser("pending", help="Show unresolved tickets across all months")
     pending.add_argument("--verbose", action="store_true",
@@ -113,7 +114,16 @@ def main(argv=None):
         elif cmd == "reserve":
             print(guard.reserve(args.estimate, key=args.key, label=args.label))
         elif cmd == "settle":
-            guard.settle(args.ticket, args.actual)
+            if args.key is not None:
+                if args.target is None:
+                    raise ValueError("settle --key requires an actual amount")
+                if args.actual is not None:
+                    raise ValueError("Pass either a ticket ID or --key, not both")
+                guard.settle_by_key(args.key, usd(args.target))
+            else:
+                if args.target is None or args.actual is None:
+                    raise ValueError("settle requires a ticket ID and an actual amount")
+                guard.settle(args.target, usd(args.actual))
         elif cmd == "cancel":
             guard.cancel(args.ticket)
         elif cmd == "pending":

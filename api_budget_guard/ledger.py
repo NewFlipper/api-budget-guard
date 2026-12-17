@@ -192,6 +192,13 @@ class Budget:
                 "SELECT ticket, day, label, estimate FROM calls "
                 "WHERE actual IS NULL ORDER BY day, rowid")]
 
+    def _apply_settlement(self, db, ticket: str, day: str, estimate: int, actual: int) -> None:
+        db.execute("UPDATE calls SET actual=? WHERE ticket=?", (actual, ticket))
+        for period, start in _starts(date.fromisoformat(day)).items():
+            if period in self._limits:
+                db.execute("""UPDATE totals SET spent=spent+?, held=held-?, pending=pending-1
+                    WHERE period=? AND start=?""", (actual, estimate, period, start))
+
     def settle(self, ticket: str, actual: int) -> None:
         """Record a charge against the original windows, including overruns."""
         amount(actual)
@@ -206,11 +213,27 @@ class Budget:
                 if previous != actual:
                     raise ValueError("Ticket already settled with a different amount")
                 return
-            db.execute("UPDATE calls SET actual=? WHERE ticket=?", (actual, ticket))
-            for period, start in _starts(date.fromisoformat(day)).items():
-                if period in self._limits:
-                    db.execute("""UPDATE totals SET spent=spent+?, held=held-?, pending=pending-1
-                        WHERE period=? AND start=?""", (actual, estimate, period, start))
+            self._apply_settlement(db, ticket, day, estimate, actual)
+
+    def settle_by_key(self, key: str, actual: int) -> None:
+        """Resolve the open reservation for an idempotency key and record its final charge."""
+        _tag(key)
+        amount(actual)
+        with self._transaction() as db:
+            self._check_limits(db)
+            rows = db.execute(
+                "SELECT ticket, day, estimate, actual FROM calls WHERE request_key=?",
+                (key,),
+            ).fetchall()
+            if not rows:
+                raise KeyError("Unknown request key")
+            open_rows = [row for row in rows if row[3] is None]
+            if not open_rows:
+                raise ValueError("Request key already settled")
+            if len(open_rows) > 1:
+                raise ValueError("Request key matches multiple open reservations")
+            ticket, day, estimate, _ = open_rows[0]
+            self._apply_settlement(db, ticket, day, estimate, actual)
 
     def cancel(self, ticket: str) -> None:
         """Release a reservation only after confirming zero cost."""

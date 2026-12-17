@@ -90,10 +90,11 @@ api-budget-guard --db local.sqlite3 pending --verbose
 
 `pending --verbose` lists holds oldest first with their original UTC date and label. Neither form shows request keys.
 
-Replace `TICKET` with the ID printed by `reserve`. After confirming the charge:
+Replace `TICKET` with the ID printed by `reserve`, or pass `--key` to settle an open reservation by its idempotency key. After confirming the charge:
 
 ```sh
 api-budget-guard --db local.sqlite3 settle TICKET 0.08
+api-budget-guard --db local.sqlite3 settle --key task-42 0.08
 api-budget-guard --db local.sqlite3 status --alert 75
 api-budget-guard --db local.sqlite3 status --json
 api-budget-guard --db local.sqlite3 dashboard report.html --days 30
