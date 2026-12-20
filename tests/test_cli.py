@@ -13,6 +13,12 @@ from api_budget_guard.__main__ import main
 from api_budget_guard.dashboard import render
 
 
+def daily_bars(html):
+    """Count bar slots in the daily chart only; rollup sections add more (#45)."""
+    section = html.split("<h2>Daily spend</h2>", 1)[1].split("</section>", 1)[0]
+    return section.count('class="day"')
+
+
 class CliTests(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -86,11 +92,11 @@ class CliTests(unittest.TestCase):
         self.cli("init", "--monthly", "25")
         self.cli("dashboard", str(self.html), "--days", "30")
         html = self.html.read_text(encoding="utf-8")
-        self.assertEqual(html.count('class="day"'), 30)
+        self.assertEqual(daily_bars(html), 30)
         self.assertIn("Last 30 days", html)
         week = self.html.with_name("week.html")
         self.cli("dashboard", str(week), "--history-days", "7")
-        self.assertEqual(week.read_text(encoding="utf-8").count('class="day"'), 7)
+        self.assertEqual(daily_bars(week.read_text(encoding="utf-8")), 7)
         month = self.html.with_name("month.html")
         with self.assertRaises(SystemExit) as err:
             self.cli("dashboard", str(month), "--days", "15")
@@ -98,7 +104,7 @@ class CliTests(unittest.TestCase):
         self.assertFalse(month.exists())
         demo = self.html.with_name("demo30.html")
         self.cli("demo", "--html", str(demo), "--days", "30")
-        self.assertEqual(demo.read_text(encoding="utf-8").count('class="day"'), 30)
+        self.assertEqual(daily_bars(demo.read_text(encoding="utf-8")), 30)
         with self.assertRaises(SystemExit):
             self.cli("demo", "--html", str(self.html.with_name("demo8.html")), "--days", "8")
 
@@ -110,18 +116,18 @@ class CliTests(unittest.TestCase):
             b.settle(b.reserve(250_000, label="march"), 200_000)
             for count in (7, 14, 30):
                 html = render(b, count)
-                self.assertEqual(html.count('class="day"'), count)
+                self.assertEqual(daily_bars(html), count)
                 self.assertIn(f"Last {count} days", html)
                 self.assertIn(f"grid-template-columns:repeat({count},", html)
                 rows = re.findall(r"<tr><td>(\d{4}-\d{2}-\d{2})</td><td>([^<]+)</td></tr>", html)
                 self.assertEqual(len(rows), count)
-                _, _, days = b.snapshot(count)
+                _, _, days, _, _ = b.snapshot(count)
                 self.assertEqual([day for day, _ in rows], [day for day, _ in days])
                 values = dict(rows)
                 self.assertEqual(values["2024-02-29"], "$0.40")
                 self.assertEqual(values["2024-03-01"], "$0.20")
                 self.assertIn("$0.00", values.values())
-            self.assertEqual(render(b, days=7).count('class="day"'), 7)
+            self.assertEqual(daily_bars(render(b, days=7)), 7)
             self.assertNotIn("https://", render(b, 30))
             self.assertNotIn("<script", render(b, 30).lower())
             for bad in (0, 15, 31, True, "14", 14.0, None):
@@ -134,7 +140,7 @@ class CliTests(unittest.TestCase):
         b = Budget(self.db, monthly_limit=100)
         with patch.object(Budget, "_today", return_value=date(2026, 12, 12)):
             html = render(b, 30)
-        self.assertEqual(html.count('class="day"'), 30)
+        self.assertEqual(daily_bars(html), 30)
         self.assertIn("Last 30 days", html)
         self.assertIn("Peak $0.00", html)
         self.assertIn("No requests this month.", html)

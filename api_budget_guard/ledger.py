@@ -67,6 +67,22 @@ def _starts(day: date):
     }
 
 
+def _rollup(days):
+    """Bucket (day, spend) pairs into weekly and monthly totals.
+
+    Uses the same UTC Monday-week and month-start windows as ``_starts``.
+    Weeks and months are ordered oldest first and only buckets covering a
+    day in the input appear.
+    """
+    weekly, monthly = {}, {}
+    for name, value in days:
+        day = date.fromisoformat(name)
+        starts = _starts(day)
+        weekly[starts["weekly"]] = weekly.get(starts["weekly"], 0) + value
+        monthly[starts["monthly"]] = monthly.get(starts["monthly"], 0) + value
+    return sorted(weekly.items()), sorted(monthly.items())
+
+
 def _tag(value):
     if not isinstance(value, str) or not 1 <= len(value) <= 128 or not value.isprintable():
         raise ValueError("Use a label or key of 1 to 128 printable characters")
@@ -250,4 +266,6 @@ class Budget:
                 WHERE day BETWEEN ? AND ? GROUP BY day
             """, (first.isoformat(), today.isoformat())))
             day_names = [(first + timedelta(days=i)).isoformat() for i in range(history_days)]
-            return reports, groups, [(day, history.get(day, 0)) for day in day_names]
+            daily = [(day, history.get(day, 0)) for day in day_names]
+            weekly, monthly = _rollup(daily)
+            return reports, groups, daily, weekly, monthly

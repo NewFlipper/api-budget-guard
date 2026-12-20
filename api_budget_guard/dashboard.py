@@ -59,19 +59,28 @@ def _card(r):
     </div>"""
 
 
+def _bars(entries, dense: bool = False):
+    peak = max([1, *(v for _, v, _ in entries)])
+    bars = []
+    for name, value, caption in entries:
+        height = 0 if not value else max(1, 100 * value / peak)
+        bars.append(f"""<div class="day" title="{name} · {money(value)}"><div class="slot">
+            <div class="bar" style="height:{height:.2f}%"></div></div><small>{caption}</small></div>""")
+    chart_class = "chart dense" if dense or len(entries) > 14 else "chart"
+    return f"""<div class="{chart_class}" style="grid-template-columns:repeat({len(entries)},minmax(0,1fr))"
+    aria-hidden="true">{''.join(bars)}</div>""", peak
+
+
 def render(budget, history_days: int = 14, *, demo: bool = False, days: int | None = None):
     """Render an offline snapshot with 7, 14 or 30 days of history (default 14)."""
     if days is not None:
         history_days = days
     history_days = _history_days(history_days)
-    reports, groups, days = budget.snapshot(history_days)
-    peak = max([1, *(v for _, v in days)])
-    bars, rows = [], []
-    for day, value in days:
-        height = 0 if not value else max(1, 100 * value / peak)
-        bars.append(f"""<div class="day" title="{day} · {money(value)}"><div class="slot">
-            <div class="bar" style="height:{height:.2f}%"></div></div><small>{day[-2:]}</small></div>""")
-        rows.append(f"<tr><td>{day}</td><td>{money(value)}</td></tr>")
+    reports, groups, days, weeks, months = budget.snapshot(history_days)
+    rows = [f"<tr><td>{day}</td><td>{money(value)}</td></tr>" for day, value in days]
+    daily, peak = _bars([(day, value, day[-2:]) for day, value in days])
+    weekly, _ = _bars([(start, value, start[5:]) for start, value in weeks])
+    monthly, _ = _bars([(start, value, start[5:7]) for start, value in months])
     labels = "".join(f"<tr><td>{escape(label)}</td><td>{count:,}</td>"
                      f"<td>{money(spent)}</td><td>{money(held)}</td></tr>"
                      for label, count, spent, held in groups)
@@ -80,7 +89,6 @@ def render(budget, history_days: int = 14, *, demo: bool = False, days: int | No
     title = "Demo data" if demo else "Local snapshot"
     month = reports[-1]
     last_day = days[-1][0] if days else ""
-    chart_class = "chart dense" if len(days) > 14 else "chart"
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
@@ -94,9 +102,13 @@ API Budget Guard</div><small>{title} · {last_day} UTC</small></header>
 <div class="key"><span><i class="dot spend"></i>Confirmed spend</span>
 <span><i class="dot hold"></i>Open reservations</span></div>
 <section><div class="line"><h2>Daily spend</h2><small>Last {len(days)} days · Peak {money(peak if any(v for _, v in days) else 0)}</small></div>
-<div class="{chart_class}" style="grid-template-columns:repeat({len(days)},minmax(0,1fr))" aria-hidden="true">{''.join(bars)}</div>
+{daily}
 <details><summary>View daily values</summary><table><thead><tr><th>Date (UTC)</th><th>Spent</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></details></section>
+<section><div class="line"><h2>Weekly spend</h2><small>{len(weeks)} week{'s' if len(weeks) != 1 else ''} · weeks start Monday UTC</small></div>
+{weekly}</section>
+<section><div class="line"><h2>Monthly spend</h2><small>{len(months)} month{'s' if len(months) != 1 else ''} · months start the 1st UTC</small></div>
+{monthly}</section>
 <section><div class="line"><h2>Month by label</h2>
 <small>{month.requests:,} requests · {month.pending:,} pending</small></div>
 <div class="scroll"><table><thead><tr><th>Label</th><th>Requests</th><th>Spent</th><th>Held</th></tr></thead>
