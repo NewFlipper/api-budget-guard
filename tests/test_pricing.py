@@ -55,6 +55,49 @@ class PricingTests(unittest.TestCase):
         self.assertEqual(usage, Usage(100, 50, 15, 20))
         self.assertEqual(Rates(1, 2, "0.1", "1.25").cost(usage), 227)
 
+    def test_anthropic_cache_fields(self):
+        base = {"input_tokens": 100, "output_tokens": 50}
+        cases = (
+            ("no cache fields", base, Usage(100, 50)),
+            ("reads only", dict(base, cache_read_input_tokens=15), Usage(100, 50, 15)),
+            ("writes only", dict(base, cache_creation_input_tokens=20), Usage(100, 50, 0, 20)),
+            ("zeros", dict(base, cache_read_input_tokens=0,
+                           cache_creation_input_tokens=0), Usage(100, 50)),
+            ("null cache fields", dict(base, cache_read_input_tokens=None,
+                                       cache_creation_input_tokens=None), Usage(100, 50)),
+            ("unrelated extra key", dict(base, service_tier="standard"), Usage(100, 50)),
+            ("full documented usage object",
+             dict(base, cache_creation_input_tokens=20, cache_read_input_tokens=15,
+                  cache_creation={"ephemeral_1h_input_tokens": 0,
+                                  "ephemeral_5m_input_tokens": 20},
+                  inference_geo=None, output_tokens_details=None,
+                  server_tool_use=None, service_tier="standard", speed=None),
+             Usage(100, 50, 15, 20)),
+        )
+        for name, data, expected in cases:
+            with self.subTest(name):
+                self.assertEqual(read_usage("anthropic", data), expected)
+
+    def test_anthropic_cache_reads_change_cost(self):
+        usage = read_usage("anthropic", {"input_tokens": 100, "output_tokens": 50,
+                                         "cache_read_input_tokens": 15})
+        self.assertEqual(Rates(1, 2, "0.1").cost(usage), 202)
+
+    def test_anthropic_rejects_bad_counts(self):
+        base = {"input_tokens": 100, "output_tokens": 50}
+        cases = (
+            ("negative read", dict(base, cache_read_input_tokens=-1)),
+            ("string write", dict(base, cache_creation_input_tokens="5")),
+            ("bool read", dict(base, cache_read_input_tokens=True)),
+            ("float read", dict(base, cache_read_input_tokens=1.5)),
+            ("null input", {"input_tokens": None, "output_tokens": 50}),
+            ("null output", {"input_tokens": 100, "output_tokens": None}),
+            ("missing output", {"input_tokens": 100}),
+        )
+        for name, data in cases:
+            with self.subTest(name), self.assertRaises((KeyError, TypeError, ValueError)):
+                read_usage("anthropic", data)
+
     def test_gemini(self):
         data = {"promptTokenCount": 105,
                 "cachedContentTokenCount": 5,
