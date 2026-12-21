@@ -78,6 +78,12 @@ class Rates:
         return amount((total + 999_999) // 1_000_000)
 
 
+def _optional_count(data: Mapping, key: str) -> int:
+    """A missing or null count is zero; amount() validates everything else."""
+    value = data.get(key)
+    return 0 if value is None else value
+
+
 def read_usage(provider: str, data: Mapping) -> Usage:
     """Normalize a final usage object from a provider's JSON response."""
     if not isinstance(data, Mapping):
@@ -85,8 +91,8 @@ def read_usage(provider: str, data: Mapping) -> Usage:
     provider = provider.lower()
     if provider == "anthropic":
         return Usage(data["input_tokens"], data["output_tokens"],
-                     data.get("cache_read_input_tokens", 0),
-                     data.get("cache_creation_input_tokens", 0))
+                     _optional_count(data, "cache_read_input_tokens"),
+                     _optional_count(data, "cache_creation_input_tokens"))
     if provider == "gemini":
         cached = amount(data.get("cachedContentTokenCount", 0))
         prompt = amount(data["promptTokenCount"])

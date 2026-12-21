@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Dashboard history is selectable: 7, 14 (default) or 30 days via `Budget.snapshot`, `dashboard.render` and the `--days` CLI option.
+- `read_usage("anthropic", ...)` treats a `null` cache read or creation count as zero, as the Messages API documents these fields as nullable.
 
 ## 0.1.0
 
