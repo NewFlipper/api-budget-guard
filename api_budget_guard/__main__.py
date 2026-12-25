@@ -1,7 +1,10 @@
 """Manage a local API budget. Pass money in USD, e.g. 0.0015."""
 import argparse
 import json
+import math
 import sqlite3
+import sys
+import time
 from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
@@ -61,6 +64,23 @@ def _status(guard, as_json):
                   f"{money(r.remaining)} available" + (" [ALERT]" if r.alert else ""))
 
 
+def _watch(guard, as_json, seconds):
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("Watch interval must be a positive, finite number of seconds")
+    try:
+        while True:
+            if not as_json and sys.stdout.isatty():
+                print("\033[2J\033[H", end="")
+            _status(guard, as_json)
+            sys.stdout.flush()
+            try:
+                time.sleep(seconds)
+            except OverflowError as exc:
+                raise ValueError("Watch interval is too large") from exc
+    except KeyboardInterrupt:
+        return
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path("budget.sqlite3"), help="Ledger path")
@@ -77,6 +97,8 @@ def main(argv=None):
     status = commands.add_parser("status", help="Show current balances")
     status.add_argument("--json", action="store_true", help="Output JSON in microdollars")
     status.add_argument("--alert", type=int, default=80, help="Alert threshold in percent")
+    status.add_argument("--watch", nargs="?", type=float, const=2, metavar="SECONDS",
+                        help="Refresh until Ctrl-C (default every 2 seconds)")
     reserve = commands.add_parser("reserve", help="Hold funds and print the ticket")
     reserve.add_argument("estimate", type=usd)
     reserve.add_argument("--key")
@@ -109,7 +131,10 @@ def main(argv=None):
             return
         guard = Budget.open(args.db, alert_percent=getattr(args, "alert", 80))
         if cmd == "status":
-            _status(guard, args.json)
+            if args.watch is None:
+                _status(guard, args.json)
+            else:
+                _watch(guard, args.json, args.watch)
         elif cmd == "reserve":
             print(guard.reserve(args.estimate, key=args.key, label=args.label))
         elif cmd == "settle":
