@@ -96,8 +96,11 @@ Replace `TICKET` with the ID printed by `reserve`. After confirming the charge:
 api-budget-guard --db local.sqlite3 settle TICKET 0.08
 api-budget-guard --db local.sqlite3 status --alert 75
 api-budget-guard --db local.sqlite3 status --json
+api-budget-guard --db local.sqlite3 status --watch 0.5
 api-budget-guard --db local.sqlite3 dashboard report.html --days 30
 ```
+
+Use `status --watch` to refresh balances every two seconds until Ctrl-C. Supply a positive number of seconds to change the interval. The table refreshes in place on a terminal. Redirected output appends each snapshot, and `--json --watch` writes one JSON array per line.
 
 Use `cancel TICKET` only for a confirmed zero charge. Warnings appear in status output, reports and dashboard snapshots at 80% by default. No notifications leave your machine. Dashboard files are static and contain spending data. Keep them private.
 

@@ -26,6 +26,40 @@ class CliTests(unittest.TestCase):
             main(["--db", str(self.db), *args])
         return output.getvalue().strip()
 
+    def test_status_once_and_default_watch_interval(self):
+        self.cli("init", "--monthly", "10")
+        with patch("time.sleep", side_effect=KeyboardInterrupt) as sleep:
+            once = self.cli("status")
+            self.assertEqual(once.count("$10.00 available"), 1)
+            sleep.assert_not_called()
+            self.assertEqual(self.cli("status", "--watch"), once)
+            sleep.assert_called_once_with(2)
+
+    def test_watch_reads_new_holds_and_streams_json(self):
+        self.cli("init", "--monthly", "10")
+        budget = Budget.open(self.db)
+
+        def tick(seconds):
+            self.assertEqual(seconds, 0.5)
+            if budget.pending():
+                raise KeyboardInterrupt
+            budget.reserve(5_000_000)
+
+        with patch("time.sleep", side_effect=tick):
+            output = self.cli("status", "--watch", "0.5", "--json", "--alert", "50")
+        before, after = [json.loads(line)[0] for line in output.splitlines()]
+        self.assertEqual(before["held"], 0)
+        self.assertFalse(before["alert"])
+        self.assertEqual(after["held"], 5_000_000)
+        self.assertTrue(after["alert"])
+
+    def test_watch_rejects_invalid_intervals(self):
+        self.cli("init", "--monthly", "10")
+        for value in ("0", "-1", "nan", "inf", "1e100", "later"):
+            with self.subTest(value=value), self.assertRaises(SystemExit) as err:
+                self.cli("status", "--watch", value)
+            self.assertEqual(err.exception.code, 2)
+
     def test_demo(self):
         text = self.cli("demo", "--html", str(self.html))
         self.assertIn("Blocked before dispatch", text)
